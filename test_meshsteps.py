@@ -69,6 +69,23 @@ for mode, expected in [("CLAMP", [0,0,1,1,1,0]), ("REPEAT", [0,1,1,0,0,0])]:
     col = seam.color_attributes.active_color
     assert col.domain == "CORNER"
     assert [round(c.color[1]) for c in col.data] == expected
+# A one-column image isolates V sampling and catches width/height mixups.
+vertical = bpy.data.images.new("BottomRedTopBlue", width=1, height=2)
+vertical.pixels[:] = [1, 0, 0, 1, 0, 0, 1, 1]
+vertical.update()
+for corner, v in zip(seam.uv_layers.active.data, [0, -0.25, 0.5, 1, 1.25, 0.25]):
+    corner.uv = (0.5, v)
+for mode, expected_blue in [
+    ("CLAMP", [0, 0, 1, 1, 1, 0]),
+    ("REPEAT", [0, 1, 1, 0, 0, 0]),
+]:
+    ms.sample(seam, vertical, mode)
+    col = seam.color_attributes.active_color
+    assert col.domain == "CORNER"
+    actual = [tuple(round(x) for x in c.color) for c in col.data]
+    expected = [(1 - b, 0, b, 1) for b in expected_blue]
+    assert actual == expected, (mode, actual, expected)
+bpy.data.images.remove(vertical)
 assert ctx.scene.ms_uv_mode == "REPEAT"
 bpy.data.meshes.remove(seam)
 ms.unregister()
