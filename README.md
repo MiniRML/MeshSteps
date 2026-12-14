@@ -2,16 +2,22 @@
 
 Build several levels of detail (LODs) for a static Roblox prop from one Blender mesh. Each level starts from the same evaluated source, so reductions never compound. Inspect the copies in Blender or export a folder of individual FBX files with a JSON topology report.
 
-**0.1.0** · Blender 4.5 LTS · GPL-3.0-or-later
+**0.2.0** Â· Blender 4.5 LTS Â· GPL-3.0-or-later
+
+[Download the add-on](https://github.com/MiniRML/MeshSteps/releases/latest/download/meshsteps.py) · [Report an import problem](https://github.com/MiniRML/MeshSteps/issues/new)
+
+![Wireframe comparison of AtlasProbe at 3968, 1000 and 250 triangles](atlas.png)
+
+Synthetic test mesh after FBX reimport in Blender. Each triangle shows its average corner color. The wider mixed-color band at 250 triangles shows why thin markings need a visual check.
 
 ## Try it in two minutes
 
-1. Download [meshsteps.py](meshsteps.py) using the download button on the file page. In Blender open **Edit → Preferences → Add-ons → Install from Disk**, select the Python file and enable MeshSteps.
+1. Download [meshsteps.py](meshsteps.py) using the download button on the file page. In Blender open **Edit â†’ Preferences â†’ Add-ons â†’ Install from Disk**, select the Python file and enable MeshSteps.
 2. Add an Ico Sphere and set Subdivisions to 6 in the last operation panel. Or select your own static mesh in Object Mode.
-3. In the 3D Viewport press **N → MeshSteps → Audit active mesh**. The sphere has 20,480 triangles.
+3. In the 3D Viewport press **N â†’ MeshSteps â†’ Audit active mesh**. The sphere has 20,480 triangles.
 4. Keep the defaults or type budgets such as `8000, 2000, 500`. Leave the UV image empty to carry existing color attributes through decimation. To convert a texture, choose a loaded image and use a mesh with an active UV map.
 5. Choose an FBX folder for disk output or leave it empty to build in the scene only. Click **Build LODs** or **Build + export FBX**.
-6. Hide the source and use the eye icon in the Outliner to reveal one generated copy. To inspect colors, choose Solid shading → Color → Attribute. Copies start hidden in the viewport and disabled for rendering.
+6. Hide the source and use the eye icon in the Outliner to reveal one generated copy. To inspect colors, choose Solid shading â†’ Color â†’ Attribute. Copies start hidden in the viewport and disabled for rendering.
 
 Each export creates a fresh MeshSteps subfolder. Match each FBX to its record in `audit.json`. Check boundaries, non-manifold edges, loose vertices and zero-area triangles. Open surfaces intentionally have boundaries. Undo affects scene edits only. A failed export can leave partial files in its own folder.
 
@@ -35,12 +41,22 @@ blender --background --factory-startup --python-exit-code 1 --python test_meshst
 ## Before importing into Studio
 
 - Exported copies are static snapshots of the current evaluated mesh. Materials are removed. Rigging, animation and shader baking are outside this version.
-- Image mode samples one image per face corner with nearest sampling and repeating UVs. It replaces color layers on copies. Small markings can disappear on sparse geometry. Inspect seams and eyes at every level.
+- Image mode samples one image per face corner with nearest sampling. **Repeat** tiles a texture, so U=1 reads the first column. **Clamp** reads the last column at U=1 and extends the outer pixels beyond the image. It cannot prevent bleeding between internal atlas tiles. It replaces color layers on copies. Small markings can disappear on sparse geometry. Inspect seams and eyes at every level.
 - Targets are upper bounds. Repeated budgets and budgets above the source count collapse to one copy per effective count. A reduction that exceeds its budget stops the build.
 - FBX uses -Z forward and Y up. Verify scale, orientation, silhouette and colors in Roblox Studio before production use. Studio import and automatic runtime LOD switching are outside the Blender test.
 
+## Check a Studio import
+
+Download [AtlasProbe.zip](https://github.com/MiniRML/MeshSteps/releases/download/v0.2.0/AtlasProbe.zip) or regenerate the synthetic FBX files with this command.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python studio_fixture.py -- ./sample
+```
+
+In a blank Studio place, preview one FBX at a time in the 3D importer. Rotate each model to check all sides. Look for a narrow top, broad base, blue and yellow above the equator, red and green below. Compare relative sizes and inspect the seam. The Blender source counts are in audit.json. Please include your Studio build, OS, FBX name, settings and observed differences in any report. No upload of your own game files is needed.
+
 ## Roadmap
 
-First priorities are a reproducible Studio import comparison, clamp sampling for atlas edges and color error reporting across LODs. See [Contributing](CONTRIBUTING.md) for test cases and [Security](SECURITY.md) for private reporting.
+First priorities are a verified Studio import comparison and color error reporting across LODs. See [Contributing](CONTRIBUTING.md) for test cases and [Security](SECURITY.md) for private reporting.
 
 Independent community project. Licensed under [GPL version 3 or later](LICENSE).

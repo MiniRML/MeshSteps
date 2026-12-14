@@ -58,6 +58,20 @@ except ValueError as exc:
 assert ctx.object == plane
 assert bpy.ops.meshsteps.run() == {"FINISHED"}
 assert ctx.scene.ms_result == "Triangles: 2"
+# The same vertex has different UVs on either side of a seam.
+seam = bpy.data.meshes.new("Seam")
+seam.from_pydata([(0,0,0), (1,0,0), (1,1,0), (0,1,0)], [], [(0,1,2), (0,2,3)])
+uv = seam.uv_layers.new()
+for corner, u in zip(uv.data, [0, -0.25, 0.75, 1, 1.25, 0.25]):
+    corner.uv = (u, 0.5)
+for mode, expected in [("CLAMP", [0,0,1,1,1,0]), ("REPEAT", [0,1,1,0,0,0])]:
+    ms.sample(seam, image, mode)
+    col = seam.color_attributes.active_color
+    assert col.domain == "CORNER"
+    assert [round(c.color[1]) for c in col.data] == expected
+assert ctx.scene.ms_uv_mode == "REPEAT"
+bpy.data.meshes.remove(seam)
 ms.unregister()
+assert not hasattr(ctx.scene, "ms_uv_mode")
 print("MeshSteps checks passed")
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 bl_info = {
-    "name": "MeshSteps", "author": "MiniRML", "version": (0, 1, 0),
+    "name": "MeshSteps", "author": "MiniRML", "version": (0, 2, 0),
     "blender": (4, 5, 0), "location": "3D View > Sidebar > MeshSteps",
     "description": "Build static mesh LODs, sample UV colors and audit FBX exports",
     "category": "Import-Export",
@@ -39,7 +39,7 @@ def audit(mesh):
         bm.free()
 
 
-def sample(mesh, image):
+def sample(mesh, image, mode="REPEAT"):
     uv = mesh.uv_layers.active
     if not uv:
         raise ValueError("Sampling requires an active UV map")
@@ -48,7 +48,17 @@ def sample(mesh, image):
         raise ValueError("Choose a loaded RGBA image")
     coords = np.empty(len(mesh.loops) * 2, dtype=np.float32)
     uv.data.foreach_get("uv", coords)
-    xy = np.floor((coords.reshape(-1, 2) % 1) * [w, h]).astype(int)
+    coords = coords.reshape(-1, 2)
+    if not np.isfinite(coords).all():
+        raise ValueError("UV map contains non-finite coordinates")
+    if mode == "REPEAT":
+        coords = np.remainder(coords, 1.0)
+    elif mode == "CLAMP":
+        coords = np.clip(coords, 0.0, 1.0)
+    else:
+        raise ValueError("Unknown UV mode")
+    # UV 1.0 on a clamped edge belongs to the last texel.
+    xy = np.minimum((coords * [w, h]).astype(int), [w - 1, h - 1])
     pixels = np.empty(w * h * 4, dtype=np.float32)
     image.pixels.foreach_get(pixels)
     rgba = pixels.reshape(h, w, 4)[xy[:, 1], xy[:, 0]]
@@ -67,7 +77,7 @@ def snapshot(ctx, obj):
                                            preserve_all_data_layers=True, depsgraph=graph)
 
 
-def build(ctx, source, budgets, image=None, folder=None):
+def build(ctx, source, budgets, image=None, folder=None, mode="REPEAT"):
     if source is None or source.type != "MESH" or ctx.mode != "OBJECT":
         raise ValueError("Select an active mesh in Object Mode")
     selected = list(ctx.selected_objects)
@@ -105,7 +115,7 @@ def build(ctx, source, budgets, image=None, folder=None):
             obj.data = mesh
             mesh.name = obj.name
             if image:
-                sample(mesh, image)
+                sample(mesh, image, mode)
             mesh.materials.clear()
             report = audit(mesh)
             if not 0 < report["triangles"] <= limit:
@@ -129,7 +139,8 @@ def build(ctx, source, budgets, image=None, folder=None):
                 obj.select_set(False)
             obj.hide_render = True
             obj.hide_set(True)
-        data = dict(source=source.name, original=audit(original), levels=results)
+        data = dict(source=source.name, original=audit(original), levels=results,
+                    uv_mode=mode if image else None, blender=bpy.app.version_string)
         if out:
             (out / "audit.json").write_text(json.dumps(data, indent=2), encoding="utf8")
         return objects, data, out
@@ -171,7 +182,7 @@ class MESHSTEPS_OT_run(bpy.types.Operator):
                        f"non-manifold edges | {row['zero_area']} zero-area tris")
             else:
                 _, info, out = build(ctx, ctx.object, targets(scene.ms_targets),
-                                     scene.ms_image, scene.ms_folder)
+                                     scene.ms_image, scene.ms_folder, scene.ms_uv_mode)
                 msg = "Triangles: " + ", ".join(str(r["triangles"]) for r in info["levels"])
                 if out:
                     msg += " | " + out.name
@@ -202,6 +213,8 @@ class MESHSTEPS_PT_tools(bpy.types.Panel):
         ui.prop(s, "ms_targets")
         ui.label(text="Optional UV image (replaces colors)")
         ui.template_ID(s, "ms_image", open="image.open")
+        if s.ms_image:
+            ui.prop(s, "ms_uv_mode")
         ui.prop(s, "ms_folder")
         ui.operator("meshsteps.run", text="Build + export FBX" if s.ms_folder else "Build LODs",
                     icon="MOD_DECIM").check_only = False
@@ -220,12 +233,16 @@ def register():
     scene = bpy.types.Scene
     scene.ms_targets = bpy.props.StringProperty(name="Triangles", default="10000,6000,3000,750")
     scene.ms_image = bpy.props.PointerProperty(type=bpy.types.Image)
+    scene.ms_uv_mode = bpy.props.EnumProperty(
+        name="UV edges", default="REPEAT",
+        items=[("REPEAT", "Repeat", "Tile the image at each integer UV"),
+               ("CLAMP", "Clamp", "Extend the nearest outer edge pixel")])
     scene.ms_folder = bpy.props.StringProperty(name="FBX folder", subtype="DIR_PATH")
     scene.ms_result = bpy.props.StringProperty(options={"SKIP_SAVE"})
 
 
 def unregister():
-    for key in ("ms_targets", "ms_image", "ms_folder", "ms_result"):
+    for key in ("ms_targets", "ms_image", "ms_folder", "ms_uv_mode", "ms_result"):
         delattr(bpy.types.Scene, key)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
